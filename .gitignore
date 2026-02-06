@@ -5,6 +5,8 @@ dist-ssr/
 *.local
 .vite/
 
+.claude
+
 # ── Python / Django Backend ──
 __pycache__/
 *.py[cod]
