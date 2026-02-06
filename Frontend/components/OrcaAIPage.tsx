@@ -135,14 +135,14 @@ const OrcaAIPage: React.FC = () => {
 
       const assistantMessage: ChatMessage = {
         role: 'assistant',
-        content: response.response || 'Sorry, I could not process your request.',
+        content: response.response || response.message || 'Sorry, I could not process your request. Please check if the backend server is running.',
       };
 
       setMessages(prev => [...prev, assistantMessage]);
-    } catch (error) {
+    } catch {
       const errorMessage: ChatMessage = {
         role: 'assistant',
-        content: 'I apologize, but I encountered an error. Please try again.',
+        content: 'Could not connect to the server. Please check if the backend is running on http://localhost:8000.',
       };
       setMessages(prev => [...prev, errorMessage]);
     } finally {

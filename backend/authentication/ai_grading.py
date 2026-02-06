@@ -6,12 +6,28 @@ Analyzes code submissions against lab requirements
 import os
 import json
 import re
+from pathlib import Path
+from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-# Get API key from environment or use default
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "AIzaSyDWD0y9Ay_rF21Ec9Fz7p_IK4quFYoQ2aY")
+# Load .env from the backend directory
+_backend_dir = Path(__file__).resolve().parent.parent
+load_dotenv(_backend_dir / '.env')
+
+# Get API key from environment (.env file)
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 MODEL_NAME = "gemini-2.5-flash"
+
+
+def _check_api_key():
+    """Raise a clear error if API key is missing or placeholder."""
+    if not GEMINI_API_KEY or GEMINI_API_KEY.startswith("PASTE_YOUR"):
+        raise ValueError(
+            "Gemini API key not configured. "
+            "Please add your key to backend/.env file "
+            "(get one from https://aistudio.google.com/apikey)"
+        )
 
 
 def create_grading_prompt(lab_info: dict, code_content: str, cells_info: list = None) -> str:
@@ -120,6 +136,7 @@ def grade_submission(lab_info: dict, code_content: str, cells_info: list = None)
     """
 
     try:
+        _check_api_key()
         # Initialize Gemini client
         client = genai.Client(api_key=GEMINI_API_KEY)
 
@@ -252,6 +269,7 @@ def chat_with_orca(messages: list, user_message: str) -> dict:
     """
 
     try:
+        _check_api_key()
         # Initialize Gemini client
         client = genai.Client(api_key=GEMINI_API_KEY)
 
@@ -373,6 +391,7 @@ def generate_exam_questions(difficulty: str, num_questions: int) -> dict:
         Dictionary with list of questions including correct answers
     """
     try:
+        _check_api_key()
         client = genai.Client(api_key=GEMINI_API_KEY)
 
         difficulty_guide = {
@@ -380,6 +399,9 @@ def generate_exam_questions(difficulty: str, num_questions: int) -> dict:
             'medium': "Application-based, comparisons, scenario analysis. Tests understanding beyond recall.",
             'hard': "Advanced scenarios, architecture decisions, edge cases, deep technical reasoning.",
         }
+
+        coding_count = max(2, num_questions // 4)
+        theory_count = num_questions - coding_count
 
         prompt = f"""Generate exactly {num_questions} unique multiple-choice questions for an Applied AI exam.
 
@@ -389,20 +411,38 @@ GUIDELINES: {difficulty_guide.get(difficulty, difficulty_guide['medium'])}
 CURRICULUM:
 {CURRICULUM_TOPICS}
 
-RULES:
+QUESTION MIX:
+- {theory_count} THEORY questions (conceptual, definitions, comparisons, scenarios)
+- {coding_count} CODING SNIPPET questions (short Python code related to the modules)
+
+CODING SNIPPET QUESTION RULES:
+- Show a small Python code snippet (3-8 lines) inside the question text
+- Use triple backticks with python language tag: ```python\\ncode here\\n```
+- Ask what the code does, what is the output, what goes in the blank, or find the bug
+- Code must relate to the curriculum topics: using LLM APIs, embeddings, tokenization, prompt templates, RAG pipelines, vector DBs, LangChain, model loading, fine-tuning configs, etc.
+- Keep code simple and readable, not trick questions
+- Options can also contain short code snippets using single backtick: `code`
+
+EXAMPLES of good coding questions:
+- "What does this code output?" with a snippet calling an embedding model
+- "Which line has a bug?" with a RAG pipeline snippet
+- "Fill in the blank to complete this prompt template" with a LangChain snippet
+- "What does this function return?" with a tokenizer code
+
+GENERAL RULES:
 1. Each question must test a DIFFERENT concept
 2. Distribute questions across ALL 5 modules proportionally
 3. Each question has exactly 4 options (A, B, C, D)
 4. Exactly one correct answer per question
-5. Include a concise educational explanation (2-3 sentences)
+5. Include a concise educational explanation (2-3 sentences). For coding questions include what the code does.
 6. Tag each question with its module/topic
 
-RETURN FORMAT (strict JSON only, no markdown):
+RETURN FORMAT (strict JSON only, no markdown wrapper):
 {{
   "questions": [
     {{
       "id": 1,
-      "question": "Question text?",
+      "question": "Question text here. For coding questions include ```python\\ncode\\n``` in the question text.",
       "options": ["Option A", "Option B", "Option C", "Option D"],
       "correct_answer": 0,
       "explanation": "Correct answer is A because...",
@@ -414,8 +454,9 @@ RETURN FORMAT (strict JSON only, no markdown):
 IMPORTANT:
 - correct_answer is 0-based index (0=A, 1=B, 2=C, 3=D)
 - Generate EXACTLY {num_questions} questions
-- Return ONLY valid JSON
-- Make distractors plausible but clearly wrong to experts"""
+- Return ONLY valid JSON, no markdown code fence around it
+- Make distractors plausible but clearly wrong to experts
+- Use \\n for newlines inside code snippets in JSON strings"""
 
         contents = [
             types.Content(
@@ -477,6 +518,7 @@ def evaluate_project_files(project_info: dict, files_content: list) -> dict:
         Dictionary with evaluation results
     """
     try:
+        _check_api_key()
         client = genai.Client(api_key=GEMINI_API_KEY)
 
         prompt = f"""You are an AI project evaluator. Evaluate the student's project submission.

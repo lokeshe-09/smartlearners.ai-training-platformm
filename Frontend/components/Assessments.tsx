@@ -13,6 +13,8 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { assessmentAPI } from '../services/api';
+import csvAssessments from '../../backend/data/practice/assessments.csv?raw';
+import { parseAssessmentCSV } from '../data/practice/parseQuestions';
 
 // ============================================
 // ASSESSMENT DATA
@@ -34,12 +36,14 @@ interface Question {
   correctAnswer: number;
 }
 
+const ASSESSMENT_QUESTIONS: Record<number, Question[]> = parseAssessmentCSV(csvAssessments);
+
 const ASSESSMENTS: Assessment[] = [
   {
     id: 1,
     title: "Foundations & Prompting",
     topic: "Week 1-2 Curriculum",
-    questions: 7,
+    questions: ASSESSMENT_QUESTIONS[1]?.length || 7,
     duration: "25 Min",
     passingScore: 80,
     color: "from-indigo-500 to-purple-500",
@@ -48,7 +52,7 @@ const ASSESSMENTS: Assessment[] = [
     id: 2,
     title: "Advanced Systems",
     topic: "Week 3-4 Curriculum",
-    questions: 7,
+    questions: ASSESSMENT_QUESTIONS[2]?.length || 7,
     duration: "30 Min",
     passingScore: 75,
     color: "from-teal-400 to-emerald-500",
@@ -57,41 +61,12 @@ const ASSESSMENTS: Assessment[] = [
     id: 3,
     title: "Production Mastery",
     topic: "Week 5 Curriculum",
-    questions: 6,
+    questions: ASSESSMENT_QUESTIONS[3]?.length || 6,
     duration: "20 Min",
     passingScore: 80,
     color: "from-cyan-500 to-blue-600",
   }
 ];
-
-const ASSESSMENT_QUESTIONS: Record<number, Question[]> = {
-  1: [
-    { id: 1, text: "Which component of the Transformer architecture allows the model to focus on different parts of the input sequence?", options: ["Self-Attention Mechanism", "Feed-Forward Network", "Positional Encoding", "Layer Normalization"], correctAnswer: 0 },
-    { id: 2, text: "What is a 'Token' in the context of Large Language Models?", options: ["A cryptocurrency used to pay for API calls", "The smallest unit of text processed by the model", "A security key for authentication", "A specific type of Python variable"], correctAnswer: 1 },
-    { id: 3, text: "Which is a key difference between Predictive AI and Generative AI?", options: ["Predictive AI uses more data", "Generative AI creates new content, Predictive AI forecasts outcomes", "Predictive AI is always faster", "Generative AI cannot handle text"], correctAnswer: 1 },
-    { id: 4, text: "What is 'Zero-Shot' prompting?", options: ["Providing no examples to the model", "Providing many examples", "Training the model from scratch", "Using a model with 0 parameters"], correctAnswer: 0 },
-    { id: 5, text: "Which technique involves asking the model to 'think step-by-step'?", options: ["Tree of Thoughts", "Chain of Thought (CoT)", "ReAct", "RAG"], correctAnswer: 1 },
-    { id: 6, text: "How can you mitigate 'Hallucinations' in LLMs?", options: ["Increase temperature", "Use generic prompts", "Ground the model with external data (RAG)", "Reduce the model size"], correctAnswer: 2 },
-    { id: 7, text: "What defines 'Few-Shot' prompting?", options: ["Using small models", "Providing a set of input-output examples in the context", "Running a prompt only a few times", "Low latency inference"], correctAnswer: 1 }
-  ],
-  2: [
-    { id: 1, text: "What is the primary role of a Vector Database in RAG?", options: ["To store user passwords", "To store high-dimensional embeddings for similarity search", "To cache HTML pages", "To run Python scripts"], correctAnswer: 1 },
-    { id: 2, text: "What are 'Embeddings'?", options: ["HTML tags", "Vector representations of semantic meaning", "Attached files in an email", "Plugins for the LLM"], correctAnswer: 1 },
-    { id: 3, text: "Which metric is commonly used to measure distance between vectors?", options: ["Euclidean Distance", "Cosine Similarity", "Manhattan Distance", "All of the above"], correctAnswer: 3 },
-    { id: 4, text: "What does the 'ReAct' framework stand for?", options: ["Read + Act", "Reason + Act", "Repeat + Act", "React + Adapt"], correctAnswer: 1 },
-    { id: 5, text: "What enables an LLM to interact with external APIs?", options: ["Function Calling / Tool Use", "Stronger GPU", "More training data", "Temperature settings"], correctAnswer: 0 },
-    { id: 6, text: "In an agentic workflow, what is the 'Planner'?", options: ["The project manager", "The component that breaks down goals into tasks", "The calendar API", "The database"], correctAnswer: 1 },
-    { id: 7, text: "What is 'Chunking' regarding data ingestion?", options: ["Splitting text into manageable segments for embedding", "Deleting large files", "Compressing images", "Merging databases"], correctAnswer: 0 }
-  ],
-  3: [
-    { id: 1, text: "Which factor is critical when deploying LLMs to production?", options: ["Latency", "Cost", "Safety/Guardrails", "All of the above"], correctAnswer: 3 },
-    { id: 2, text: "What is 'Quantization' used for?", options: ["Increasing model size", "Reducing model precision to lower memory usage", "Measuring quantum fluctuations", "Counting tokens"], correctAnswer: 1 },
-    { id: 3, text: "How do you protect against Prompt Injection attacks?", options: ["Trust the user", "Input validation and separation of instruction/data", "Use a smaller model", "Disable the API"], correctAnswer: 1 },
-    { id: 4, text: "What is A/B testing in the context of LLMs?", options: ["Testing two different prompts/models to compare performance", "Testing the alphabet", "Checking for bugs", "Backtesting"], correctAnswer: 0 },
-    { id: 5, text: "What does 'Responsible AI' prioritize?", options: ["Speed at all costs", "Fairness, Accountability, and Transparency", "Maximum profit", "Replacing humans"], correctAnswer: 1 },
-    { id: 6, text: "What is 'Fine-tuning'?", options: ["Adjusting volume", "Retraining a model on a specific dataset to improve performance on specific tasks", "Cleaning data", "Buying a better computer"], correctAnswer: 1 }
-  ]
-};
 
 // ============================================
 // COMPONENT TYPES
@@ -227,7 +202,7 @@ const Assessments: React.FC = () => {
     }));
 
     // Recalculate average score
-    const allScores = Object.values({ ...assessmentProgress, [activeQuizId]: newProgress })
+    const allScores = (Object.values({ ...assessmentProgress, [activeQuizId]: newProgress }) as AssessmentProgress[])
       .filter(p => p.status === 'Completed' && p.score !== null)
       .map(p => p.score as number);
 

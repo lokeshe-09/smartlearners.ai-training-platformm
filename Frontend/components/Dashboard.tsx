@@ -52,34 +52,113 @@ import OrcaAI from './OrcaAI';
 import OrcaAIPage from './OrcaAIPage';
 import ExamMode from './ExamMode';
 
+import csvFoundations from '../../backend/data/practice/foundations_of_modern_ai.csv?raw';
+import csvPromptEng from '../../backend/data/practice/prompt_engineering_optimization.csv?raw';
+import csvRAG from '../../backend/data/practice/retrieval_augmented_generation.csv?raw';
+import csvFineTuning from '../../backend/data/practice/fine_tuning_agents_workflows.csv?raw';
+import csvDeployment from '../../backend/data/practice/deployment_responsible_ai.csv?raw';
+import { parseQuestionCSV } from '../data/practice/parseQuestions';
+
+const domainCSVMap: Record<string, string> = {
+  'Foundations of Modern AI': csvFoundations,
+  'Prompt Engineering & Optimization': csvPromptEng,
+  'Retrieval-Augmented Generation (RAG)': csvRAG,
+  'Fine-Tuning, Agents & Workflows': csvFineTuning,
+  'Deployment & Responsible AI': csvDeployment,
+};
+
 // --- RICH TEXT RENDERER FOR SOLUTIONS ---
 const RichTextRenderer: React.FC<{ text: string }> = ({ text }) => {
   if (!text) return null;
 
-  // Function to parse bold (**text**) and code blocks (```code```) and LaTeX ($text$)
-  const parts = text.split(/(\*\*.*?\*\*|`.*?`|\$.*?\$)/g);
+  // Render inline formatting: **bold**, `code`, $latex$
+  const renderInline = (str: string, keyPrefix: string) => {
+    const parts = str.split(/(\*\*.*?\*\*|`[^`]+`|\$[^$]+\$)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        return <strong key={`${keyPrefix}-${i}`} className="font-bold text-slate-900">{part.slice(2, -2)}</strong>;
+      }
+      if (part.startsWith('`') && part.endsWith('`')) {
+        return <code key={`${keyPrefix}-${i}`} className="bg-slate-100 text-pink-600 px-1 py-0.5 rounded font-mono text-[11px] border border-slate-200">{part.slice(1, -1)}</code>;
+      }
+      if (part.startsWith('$') && part.endsWith('$')) {
+        return <span key={`${keyPrefix}-${i}`} className="font-serif italic text-indigo-700 px-0.5">{part.slice(1, -1)}</span>;
+      }
+      return <React.Fragment key={`${keyPrefix}-${i}`}>{part}</React.Fragment>;
+    });
+  };
+
+  // Split by triple-backtick code blocks first
+  const blocks = text.split(/(```[\s\S]*?```)/g);
 
   return (
-    <span className="leading-relaxed">
-      {parts.map((part, index) => {
-        if (part.startsWith('**') && part.endsWith('**')) {
-          return <strong key={index} className="font-bold text-slate-900">{part.slice(2, -2)}</strong>;
+    <div className="leading-relaxed space-y-2">
+      {blocks.map((block, bIdx) => {
+        // Triple-backtick code block
+        if (block.startsWith('```') && block.endsWith('```')) {
+          const inner = block.slice(3, -3);
+          const firstNewline = inner.indexOf('\n');
+          const lang = firstNewline > 0 ? inner.slice(0, firstNewline).trim() : '';
+          const code = firstNewline > 0 ? inner.slice(firstNewline + 1) : inner;
+          return (
+            <div key={bIdx} className="rounded-lg overflow-hidden border border-slate-700 my-2">
+              {lang && (
+                <div className="bg-slate-800 px-3 py-1 text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider border-b border-slate-700">{lang}</div>
+              )}
+              <pre className="bg-slate-900 text-green-300 p-3 overflow-x-auto text-[11px] lg:text-xs leading-relaxed font-mono whitespace-pre">
+                {code}
+              </pre>
+            </div>
+          );
         }
-        if (part.startsWith('`') && part.endsWith('`')) {
-          return <code key={index} className="bg-slate-100 text-pink-600 px-1.5 py-0.5 rounded font-mono text-sm border border-slate-200">{part.slice(1, -1)}</code>;
-        }
-        if (part.startsWith('$') && part.endsWith('$')) {
-           return <span key={index} className="font-serif italic text-indigo-700 px-1">{part.slice(1, -1)}</span>;
-        }
-        
-        return part.split('\n').map((line, i) => (
-          <React.Fragment key={`${index}-${i}`}>
-            {i > 0 && <span className="block mb-2" />}
-            {line}
-          </React.Fragment>
-        ));
+
+        // Regular text block – split by newlines and render lines
+        const lines = block.split('\n');
+        return (
+          <div key={bIdx}>
+            {lines.map((line, lIdx) => {
+              const trimmed = line.trim();
+              if (!trimmed) return <div key={lIdx} className="h-1.5" />;
+
+              // Numbered list items (e.g. "1. text" or "  1. text")
+              const numMatch = trimmed.match(/^(\d+)\.\s+(.*)/);
+              if (numMatch) {
+                return (
+                  <div key={lIdx} className="flex gap-1.5 mb-1 pl-1">
+                    <span className="text-[#00A0E3] font-bold flex-shrink-0">{numMatch[1]}.</span>
+                    <span>{renderInline(numMatch[2], `${bIdx}-${lIdx}`)}</span>
+                  </div>
+                );
+              }
+
+              // Bullet points (- or * or •)
+              const bulletMatch = trimmed.match(/^[-*•]\s+(.*)/);
+              if (bulletMatch) {
+                return (
+                  <div key={lIdx} className="flex gap-1.5 mb-1 pl-3">
+                    <span className="text-[#00A0E3] font-bold flex-shrink-0">•</span>
+                    <span>{renderInline(bulletMatch[1], `${bIdx}-${lIdx}`)}</span>
+                  </div>
+                );
+              }
+
+              // Indented sub-bullets (e.g. "   - text")
+              const subBulletMatch = trimmed.match(/^\s+[-*•]\s+(.*)/);
+              if (subBulletMatch) {
+                return (
+                  <div key={lIdx} className="flex gap-1.5 mb-0.5 pl-6">
+                    <span className="text-slate-400 flex-shrink-0">–</span>
+                    <span>{renderInline(subBulletMatch[1], `${bIdx}-${lIdx}`)}</span>
+                  </div>
+                );
+              }
+
+              return <div key={lIdx} className="mb-1">{renderInline(line, `${bIdx}-${lIdx}`)}</div>;
+            })}
+          </div>
+        );
       })}
-    </span>
+    </div>
   );
 };
 
@@ -93,94 +172,6 @@ const getYouTubeID = (urlOrId: string) => {
   return (match && match[2].length === 11) ? match[2] : urlOrId;
 };
 
-// --- MOCK DATA GENERATOR FOR PRACTICE ARENA ---
-const generateMockQuestions = (domain: string, count: number) => {
-  const baseQuestions = [
-    { 
-        text: "What is the primary function of an Embedding model in a RAG pipeline?", 
-        options: ["To generate human-like text responses", "To convert unstructured data into vector space", "To store data in a relational database", "To authenticate user API requests"], 
-        correct: 1, 
-        difficulty: "EASY", 
-        type: "MCQ", 
-        concepts: [
-            { title: "Vector Embeddings", desc: "Numerical representations of data that capture semantic meaning in a high-dimensional space." },
-            { title: "Semantic Search", desc: "Searching for data based on meaning/intent rather than exact keyword matching." },
-            { title: "Dimensionality Reduction", desc: "The process of reducing the number of random variables under consideration." }
-        ],
-        solution: "The correct answer is **To convert unstructured data into vector space**.\n\n**Detailed Explanation:**\n1.  **Input Processing**: Embedding models take text, images, or audio as input.\n2.  **Vectorization**: They map this input to a fixed-size vector of real numbers.\n3.  **Semantic Capture**: In this vector space, semantically similar items are mathematically close (e.g., small angle/distance).\n4.  **Role in RAG**: These vectors allow the system to retrieve relevant context for the LLM based on meaning, not just keywords."
-    },
-    { 
-        text: "Explain how RLHF (Reinforcement Learning from Human Feedback) significantly improves LLM safety and alignment.", 
-        options: [], 
-        correct: 0, 
-        difficulty: "HARD", 
-        type: "DESCRIPTIVE", 
-        concepts: [
-            { title: "Reinforcement Learning", desc: "Machine learning method based on rewarding desired behaviors." },
-            { title: "Reward Modeling", desc: "Training a separate model to mimic human preference ranking." },
-            { title: "PPO (Proximal Policy Optimization)", desc: "An algorithm used to fine-tune the LLM policy to maximize reward without deviating too far from the original model." }
-        ],
-        solution: "**Step-by-Step Explanation:**\n\n1.  **Supervised Fine-Tuning (SFT)**: The model is first trained on high-quality demonstration data to learn the basic format of instruction following.\n\n2.  **Reward Model Training**: Human labelers rank different model outputs for the same prompt from best to worst. A separate 'Reward Model' is trained on this data to predict human preference scores.\n\n3.  **Reinforcement Learning (PPO)**: The SFT model acts as a 'policy'. It generates text, the Reward Model assigns a score, and the PPO algorithm updates the model's weights to maximize this score. This aligns the model with human values like safety, helpfulness, and honesty."
-    },
-    { 
-        text: "In the context of Vector Databases, what does 'Retrieval' specifically imply?", 
-        options: ["Fetching data from the open internet via search engine", "Fetching relevant context chunks based on vector similarity", "Retrieving model weights from the cloud storage", "Downloading a PDF document from a URL"], 
-        correct: 1, 
-        difficulty: "MEDIUM", 
-        type: "MCQ", 
-        concepts: [
-            { title: "Vector Database", desc: "A DB optimized for storing and querying high-dimensional vectors." },
-            { title: "Context Window", desc: "The limit on the amount of text an LLM can process in one go." },
-            { title: "Similarity Search", desc: "Finding vectors closest to the query vector using metrics like Cosine Similarity." }
-        ],
-        solution: "The correct answer is **Fetching relevant context chunks based on vector similarity**.\n\n**Why?**\n*   **Query Embedding**: The user's question is converted into a vector.\n*   **Search**: The database compares this vector against stored document vectors.\n*   **Retrieval**: The 'top-k' most similar chunks are retrieved.\n*   **Generation**: These chunks are fed into the LLM as context to answer the question."
-    },
-    { 
-        text: "Write a Python snippet to initialize the Vertex AI SDK and list available models.", 
-        options: [], 
-        correct: 0, 
-        difficulty: "MEDIUM", 
-        type: "DESCRIPTIVE", 
-        concepts: [
-            { title: "Google Cloud SDK", desc: "Command-line tools and libraries for GCP services." },
-            { title: "Vertex AI", desc: "Google's unified ML platform." },
-            { title: "Model Garden", desc: "A collection of pre-trained models available in Vertex AI." }
-        ],
-        solution: "```python\nimport vertexai\nfrom vertexai.preview import model_garden\n\n# 1. Initialize the SDK\n# Replace with your specific project ID and location\nvertexai.init(project='your-project-id', location='us-central1')\n\n# 2. (Conceptual) Listing models usually involves the Model Garden API\n# or simply instantiating a known model:\nfrom vertexai.generative_models import GenerativeModel\n\nmodel = GenerativeModel('gemini-1.5-flash')\nprint('Model initialized successfully')\n```\n\n**Note**: Actual programmatic listing of all available models usually requires the `google-cloud-aiplatform` library directly."
-    },
-    { 
-        text: "Identify the hallucination type in this output: 'The Golden Gate Bridge connects London to Paris.'", 
-        options: ["Logical Fallacy", "Factuality Error", "Instruction Disobedience", "Context Omission"], 
-        correct: 1, 
-        difficulty: "EASY", 
-        type: "MCQ", 
-        concepts: [
-            { title: "Factuality", desc: "The adherence of the model's output to real-world facts." },
-            { title: "Grounding", desc: "Anchoring model outputs to provided trusted sources." },
-            { title: "Hallucination", desc: "When an LLM generates plausible-sounding but incorrect information." }
-        ],
-        solution: "The correct answer is **Factuality Error**.\n\n**Analysis:**\n*   **Fact**: The Golden Gate Bridge is in San Francisco, USA.\n*   **Fact**: London and Paris are connected by the Channel Tunnel (rail) or air/sea routes.\n*   **Error**: The model stated a geographical impossibility as a fact. This is a direct contradiction of world knowledge."
-    },
-  ];
-
-  return Array.from({ length: count }, (_, i) => {
-    const base = baseQuestions[i % baseQuestions.length];
-    return {
-      id: i + 1,
-      text: `${base.text}`,
-      options: base.options,
-      correctAnswer: base.correct,
-      difficulty: base.difficulty,
-      type: base.type,
-      concepts: base.concepts,
-      solution: base.solution,
-      domain: domain,
-      status: "unattempted" as "unattempted" | "correct" | "incorrect"
-    };
-  });
-};
-
-
 // --- SIDEBAR ITEM ---
 interface SidebarItemProps {
   icon: React.ReactNode;
@@ -193,7 +184,7 @@ const SidebarItem: React.FC<SidebarItemProps> = ({ icon, label, active, onClick 
   return (
     <button
       onClick={onClick}
-      className={`w-full flex items-center gap-4 px-4 py-3.5 rounded-2xl transition-all duration-300 group relative overflow-hidden ${
+      className={`w-full flex items-center gap-2.5 lg:gap-3 xl:gap-3.5 px-3 lg:px-3.5 xl:px-4 py-2 lg:py-2.5 xl:py-3 rounded-xl transition-all duration-300 group relative overflow-hidden ${
         active
           ? 'bg-[#00A0E3] text-white shadow-lg shadow-blue-900/20'
           : 'text-slate-400 hover:text-white hover:bg-white/5'
@@ -202,7 +193,7 @@ const SidebarItem: React.FC<SidebarItemProps> = ({ icon, label, active, onClick 
       <div className={`relative z-10 ${active ? 'scale-110' : 'group-hover:scale-110'} transition-transform duration-300`}>
         {icon}
       </div>
-      <span className={`font-bold text-sm relative z-10 ${active ? 'translate-x-0' : 'group-hover:translate-x-1'} transition-transform duration-300`}>
+      <span className={`font-bold text-xs lg:text-xs xl:text-sm relative z-10 ${active ? 'translate-x-0' : 'group-hover:translate-x-1'} transition-transform duration-300`}>
         {label}
       </span>
       {active && (
@@ -236,6 +227,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
   const [practiceQuestions, setPracticeQuestions] = useState<any[]>([]);
   const [activePracticeQuestionId, setActivePracticeQuestionId] = useState<number | null>(null);
   const [practiceAnswers, setPracticeAnswers] = useState<Record<number, number | null>>({});
+  const [descriptiveAnswers, setDescriptiveAnswers] = useState<Record<number, string>>({});
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<number>>(new Set());
   const [isSelectingQuestions, setIsSelectingQuestions] = useState(false);
 
@@ -267,13 +259,15 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
   };
 
   const startPracticeSession = () => {
-    const questions = generateMockQuestions(practiceConfig.domain, 20);
+    const csv = domainCSVMap[practiceConfig.domain] || csvFoundations;
+    const questions = parseQuestionCSV(csv, practiceConfig.domain);
     setPracticeQuestions(questions);
     setSelectedQuestionIds(new Set());
     setIsSelectingQuestions(true);
     setIsPracticeOpen(true);
     setActivePracticeQuestionId(null);
     setPracticeAnswers({});
+    setDescriptiveAnswers({});
   };
 
   const closePracticeSession = () => {
@@ -284,6 +278,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
     setIsSelectingQuestions(false);
     setAiCorrectionResults({});
     setIsSubmittingAll(false);
+    setDescriptiveAnswers({});
   };
 
   const startSelectedQuestions = () => {
@@ -291,6 +286,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
     setPracticeQuestions(filtered);
     setIsSelectingQuestions(false);
     setPracticeAnswers({});
+    setDescriptiveAnswers({});
   };
 
   const toggleQuestionSelection = (qId: number) => {
@@ -316,6 +312,13 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
 
   const getPracticeQuestionStatus = (qId: number) => {
     const question = practiceQuestions.find(q => q.id === qId);
+    if (!question) return 'unattempted';
+    if (question.type === 'DESCRIPTIVE') {
+      // For descriptive, show as "correct" (blue tint) if answered, since AI determines correctness
+      const aiRes = aiCorrectionResults[qId];
+      if (aiRes && !aiRes.loading && aiRes.isCorrect !== null) return aiRes.isCorrect ? 'correct' : 'incorrect';
+      return descriptiveAnswers[qId]?.trim() ? 'unattempted' : 'unattempted';
+    }
     const answer = practiceAnswers[qId];
     if (answer === undefined || answer === null) return 'unattempted';
     return answer === question.correctAnswer ? 'correct' : 'incorrect';
@@ -325,20 +328,49 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
   const aiCorrectQuestion = async (questionId: number) => {
     const question = practiceQuestions.find(q => q.id === questionId);
     if (!question) return;
-    const userAnswer = practiceAnswers[questionId];
-    if (userAnswer === undefined || userAnswer === null) return;
+
+    const isDescriptive = question.type === 'DESCRIPTIVE';
+    const mcqAnswer = practiceAnswers[questionId];
+    const textAnswer = descriptiveAnswers[questionId];
+
+    // Check if question has been answered
+    if (isDescriptive) {
+      if (!textAnswer || !textAnswer.trim()) return;
+    } else {
+      if (mcqAnswer === undefined || mcqAnswer === null) return;
+    }
 
     setAiCorrectionResults(prev => ({ ...prev, [questionId]: { loading: true, result: null, isCorrect: null } }));
 
-    const prompt = `You are an AI tutor. A student answered this question:\n\nQuestion: ${question.text}\nOptions:\n${question.options.map((o: string, i: number) => `${String.fromCharCode(65 + i)}) ${o}`).join('\n')}\n\nStudent selected: ${String.fromCharCode(65 + userAnswer)}) ${question.options[userAnswer]}\nCorrect answer: ${String.fromCharCode(65 + question.correctAnswer)}) ${question.options[question.correctAnswer]}\n\nIs the student correct? Give a brief explanation (2-3 sentences) of why the correct answer is right. Start with "Correct!" or "Incorrect." then explain.`;
+    if (!isDescriptive) {
+      // MCQ: evaluate locally — no API call needed
+      const correct = mcqAnswer === question.correctAnswer;
+      const selectedLetter = String.fromCharCode(65 + mcqAnswer!);
+      const correctLetter = String.fromCharCode(65 + question.correctAnswer);
+      const explanation = question.solution
+        ? question.solution
+        : `The correct answer is ${correctLetter}) ${question.options[question.correctAnswer]}.`;
+      const prefix = correct ? 'Correct!' : `Incorrect. You selected ${selectedLetter}, but the correct answer is ${correctLetter}.`;
+      setAiCorrectionResults(prev => ({ ...prev, [questionId]: { loading: false, result: `${prefix}\n\n${explanation}`, isCorrect: correct } }));
+      return;
+    }
 
+    // DESCRIPTIVE: try AI evaluation via backend, fallback to showing solution
     try {
+      const prompt = `You are an AI tutor. A student answered this descriptive question:\n\nQuestion: ${question.text}\n\nStudent's Answer:\n${textAnswer}\n\nEvaluate the student's answer. Is it correct and complete? Give a brief evaluation (2-3 sentences). Start with "Correct!" if the answer is substantially right, or "Incorrect." if it's wrong or significantly incomplete. Then explain what was good or what was missing.`;
       const res = await chatAPI.sendMessage(prompt, []);
-      const text = res.response || res.message || 'Unable to get AI feedback.';
-      const correct = userAnswer === question.correctAnswer;
-      setAiCorrectionResults(prev => ({ ...prev, [questionId]: { loading: false, result: text, isCorrect: correct } }));
+      if (res.success && res.response) {
+        const lower = res.response.toLowerCase();
+        const correct = lower.startsWith('correct') || lower.includes('correct!');
+        setAiCorrectionResults(prev => ({ ...prev, [questionId]: { loading: false, result: res.response!, isCorrect: correct } }));
+      } else {
+        // API returned error — fallback to solution
+        const fallback = question.solution || 'Review the solution for the expected answer.';
+        setAiCorrectionResults(prev => ({ ...prev, [questionId]: { loading: false, result: `AI evaluation unavailable. Here is the expected solution:\n\n${fallback}`, isCorrect: null } }));
+      }
     } catch {
-      setAiCorrectionResults(prev => ({ ...prev, [questionId]: { loading: false, result: 'Failed to get AI feedback. Please try again.', isCorrect: null } }));
+      const fallback = question.solution || 'Review the solution for the expected answer.';
+      setAiCorrectionResults(prev => ({ ...prev, [questionId]: { loading: false, result: `AI evaluation unavailable. Here is the expected solution:\n\n${fallback}`, isCorrect: null } }));
     }
   };
 
@@ -346,7 +378,11 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
   const aiCorrectAllQuestions = async () => {
     setIsSubmittingAll(true);
     const promises = practiceQuestions.map(q => {
-      if (practiceAnswers[q.id] !== undefined && practiceAnswers[q.id] !== null) {
+      const isDesc = q.type === 'DESCRIPTIVE';
+      const hasAnswer = isDesc
+        ? !!(descriptiveAnswers[q.id] && descriptiveAnswers[q.id].trim())
+        : practiceAnswers[q.id] !== undefined && practiceAnswers[q.id] !== null;
+      if (hasAnswer) {
         return aiCorrectQuestion(q.id);
       }
       return Promise.resolve();
@@ -578,63 +614,64 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
 
       {/* Sidebar - Updated to Drawer for Mobile */}
       <div className={`
-        fixed top-0 bottom-0 left-0 z-50 w-72 bg-[#0B1120] flex flex-col justify-between py-8 transition-transform duration-300 ease-in-out shadow-2xl border-r border-white/5
+        fixed top-0 bottom-0 left-0 z-50 w-64 md:w-56 lg:w-60 xl:w-64 2xl:w-72 bg-[#0B1120] flex flex-col py-4 md:py-4 lg:py-5 xl:py-6 transition-transform duration-300 ease-in-out shadow-2xl border-r border-white/5
         md:relative md:translate-x-0 md:flex
         ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
       `}>
         <div className="absolute top-0 left-[-20%] w-60 h-60 bg-blue-600/10 rounded-full blur-[60px] pointer-events-none animate-pulse"></div>
         <div className="absolute bottom-0 right-[-20%] w-60 h-60 bg-purple-600/10 rounded-full blur-[60px] pointer-events-none animate-pulse delay-700"></div>
 
-        <div className="px-3 md:px-8 mb-10 relative z-10 flex justify-between items-center">
-          <div className="flex items-center gap-4">
+        {/* Header - fixed at top */}
+        <div className="px-4 md:px-4 lg:px-5 xl:px-6 mb-3 lg:mb-4 xl:mb-6 relative z-10 flex justify-between items-center flex-shrink-0">
+          <div className="flex items-center gap-3">
              <div className="block animate-in fade-in slide-in-from-left-4 duration-700">
-                <h1 className="font-black text-white text-xl tracking-tight leading-none mb-1">
+                <h1 className="font-black text-white text-base md:text-sm lg:text-base xl:text-lg 2xl:text-xl tracking-tight leading-none mb-0.5">
                   SMART<span className="text-[#00A0E3]">LEARNERS.AI</span>
                 </h1>
-                <div className="flex items-center gap-2">
-                   <span className="relative flex h-2 w-2">
+                <div className="flex items-center gap-1.5">
+                   <span className="relative flex h-1.5 w-1.5">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                      <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
                    </span>
-                   <p className="text-[10px] text-slate-400 font-bold tracking-widest uppercase">Student Portal</p>
+                   <p className="text-[9px] lg:text-[10px] xl:text-[11px] text-slate-400 font-bold tracking-widest uppercase">Student Portal</p>
                 </div>
              </div>
           </div>
           {/* Close button for mobile */}
-          <button 
+          <button
             className="md:hidden text-slate-400 hover:text-white transition-colors"
             onClick={() => setIsMobileMenuOpen(false)}
           >
-            <X size={24} />
+            <X size={20} />
           </button>
         </div>
 
-        <nav className="px-3 md:px-5 space-y-2 flex-1 relative z-10">
-          <SidebarItem icon={<LayoutDashboard size={22} />} label="Overview" active={activeTab === 'overview'} onClick={() => handleNavClick('overview')} />
-          <SidebarItem icon={<BookOpen size={22} />} label="Curriculum" active={activeTab === 'curriculum'} onClick={() => handleNavClick('curriculum')} />
-          <SidebarItem icon={<FlaskConical size={22} />} label="AI Lab" active={activeTab === 'ailab'} onClick={() => handleNavClick('ailab')} />
-          <SidebarItem icon={<Layers size={22} />} label="Projects" active={activeTab === 'projects'} onClick={() => handleNavClick('projects')} />
-          <SidebarItem icon={<FileQuestion size={22} />} label="Assessments" active={activeTab === 'assessments'} onClick={() => handleNavClick('assessments')} />
-          <SidebarItem icon={<ClipboardCheck size={22} />} label="Exam Mode" active={activeTab === 'exammode'} onClick={() => handleNavClick('exammode')} />
-          <SidebarItem icon={<Bot size={22} />} label="OrcaAI" active={activeTab === 'orcaai'} onClick={() => handleNavClick('orcaai')} />
-          <SidebarItem icon={<TrendingUp size={22} />} label="Progress" active={activeTab === 'progress'} onClick={() => handleNavClick('progress')} />
-          <SidebarItem icon={<Award size={22} />} label="Certificates" active={activeTab === 'certificates'} onClick={() => handleNavClick('certificates')} />
+        {/* Nav - scrollable middle */}
+        <nav className="px-3 md:px-3 lg:px-4 xl:px-5 space-y-0.5 lg:space-y-1 xl:space-y-1.5 flex-1 relative z-10 overflow-y-auto scrollbar-hide">
+          <SidebarItem icon={<LayoutDashboard size={18} />} label="Overview" active={activeTab === 'overview'} onClick={() => handleNavClick('overview')} />
+          <SidebarItem icon={<BookOpen size={18} />} label="Curriculum" active={activeTab === 'curriculum'} onClick={() => handleNavClick('curriculum')} />
+          <SidebarItem icon={<FlaskConical size={18} />} label="AI Lab" active={activeTab === 'ailab'} onClick={() => handleNavClick('ailab')} />
+          <SidebarItem icon={<Layers size={18} />} label="Projects" active={activeTab === 'projects'} onClick={() => handleNavClick('projects')} />
+          <SidebarItem icon={<FileQuestion size={18} />} label="Assessments" active={activeTab === 'assessments'} onClick={() => handleNavClick('assessments')} />
+          <SidebarItem icon={<ClipboardCheck size={18} />} label="Exam Mode" active={activeTab === 'exammode'} onClick={() => handleNavClick('exammode')} />
+          <SidebarItem icon={<Bot size={18} />} label="OrcaAI" active={activeTab === 'orcaai'} onClick={() => handleNavClick('orcaai')} />
+          <SidebarItem icon={<TrendingUp size={18} />} label="Progress" active={activeTab === 'progress'} onClick={() => handleNavClick('progress')} />
+          <SidebarItem icon={<Award size={18} />} label="Certificates" active={activeTab === 'certificates'} onClick={() => handleNavClick('certificates')} />
         </nav>
 
-        <div className="px-3 md:px-5 relative z-10 mt-6">
-           <div className="flex flex-col gap-3 p-4 bg-white/5 backdrop-blur-md rounded-2xl border border-white/5 group hover:border-white/10 transition-colors">
-              <div className="flex items-center gap-3">
-                 <div className="w-10 h-10 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 p-[2px]">
+        {/* User + Logout - fixed at bottom, always visible */}
+        <div className="px-3 md:px-3 lg:px-4 xl:px-5 relative z-10 mt-2 flex-shrink-0">
+           <div className="flex items-center justify-between gap-2 p-2 lg:p-2.5 xl:p-3 bg-white/5 backdrop-blur-md rounded-xl border border-white/5 group hover:border-white/10 transition-colors">
+              <div className="flex items-center gap-2 lg:gap-2.5 min-w-0">
+                 <div className="w-7 h-7 lg:w-8 lg:h-8 xl:w-9 xl:h-9 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 p-[1.5px] flex-shrink-0">
                    <div className="w-full h-full rounded-full bg-[#0B1120] flex items-center justify-center">
-                     <span className="text-white font-bold text-sm">{username.charAt(0).toUpperCase()}</span>
+                     <span className="text-white font-bold text-[10px] lg:text-xs xl:text-sm">{username.charAt(0).toUpperCase()}</span>
                    </div>
                  </div>
-                 <div className="overflow-hidden">
-                    <p className="text-white text-sm font-bold truncate">{username}</p>
-                 </div>
+                 <p className="text-white text-[11px] lg:text-xs xl:text-sm font-bold truncate">{username}</p>
               </div>
-              <button onClick={onLogout} className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-white/5 hover:bg-red-500/10 hover:text-red-400 text-slate-400 text-xs font-bold transition-all border border-transparent hover:border-red-500/20">
-                <LogOut size={14} /> Sign Out
+              <button onClick={onLogout} className="flex items-center gap-1 lg:gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1 lg:py-1.5 rounded-lg bg-white/5 hover:bg-red-500/10 hover:text-red-400 text-slate-400 text-[9px] lg:text-[10px] xl:text-xs font-bold transition-all border border-transparent hover:border-red-500/20 flex-shrink-0" title="Sign Out">
+                <LogOut size={12} /> Sign Out
               </button>
            </div>
         </div>
@@ -642,36 +679,36 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
 
       <div className="flex-1 flex flex-col overflow-hidden bg-[#F8FAFC] relative">
         {!isPracticeOpen && (
-          <header className="h-20 flex items-center justify-between px-4 md:px-10 bg-white/80 backdrop-blur-xl sticky top-0 z-20 border-b border-slate-200/60 shadow-sm">
-            <div className="flex items-center gap-3">
+          <header className="h-14 md:h-16 lg:h-18 xl:h-20 2xl:h-22 flex items-center justify-between px-3 md:px-6 lg:px-8 xl:px-10 2xl:px-12 bg-white/80 backdrop-blur-xl sticky top-0 z-20 border-b border-slate-200/60 shadow-sm">
+            <div className="flex items-center gap-2 md:gap-3">
               {/* Hamburger Button - Visible on Mobile */}
-              <button 
+              <button
                 onClick={() => setIsMobileMenuOpen(true)}
                 className="md:hidden p-2 text-slate-500 hover:bg-slate-100 rounded-xl transition-colors"
               >
-                <Menu size={24} />
+                <Menu size={22} />
               </button>
-              
+
               <div>
-                <h2 className="text-lg md:text-2xl font-black text-slate-800 tracking-tight leading-tight">
+                <h2 className="text-sm md:text-base lg:text-lg xl:text-xl 2xl:text-2xl font-black text-slate-800 tracking-tight leading-tight">
                   {activeTab === 'overview' ? `Good Afternoon, ${username}` :
                   (activeTab === 'ailab' ? 'AI Lab' : activeTab === 'orcaai' ? 'OrcaAI Assistant' : activeTab === 'exammode' ? 'Exam Mode' : activeTab.charAt(0).toUpperCase() + activeTab.slice(1))}
                 </h2>
-                <p className="text-slate-400 text-xs font-bold uppercase tracking-wider hidden md:block">
+                <p className="text-slate-400 text-[10px] lg:text-xs xl:text-xs font-bold uppercase tracking-wider hidden md:block">
                   Applied AI Training Program
                 </p>
               </div>
             </div>
-            
-            <div className="flex items-center gap-3 md:gap-6">
-              <div className="hidden md:flex items-center bg-slate-50/50 rounded-full px-5 py-2.5 border border-slate-200 focus-within:ring-2 focus-within:ring-blue-100 transition-all shadow-inner w-72">
-                <Search size={18} className="text-slate-400" />
-                <input type="text" placeholder="Search resources, lessons..." className="bg-transparent border-none focus:outline-none text-sm ml-3 w-full text-slate-600 placeholder-slate-400 font-medium" />
+
+            <div className="flex items-center gap-2 md:gap-4 lg:gap-5 xl:gap-6">
+              <div className="hidden md:flex items-center bg-slate-50/50 rounded-full px-3 lg:px-4 xl:px-5 py-1.5 lg:py-2 xl:py-2.5 border border-slate-200 focus-within:ring-2 focus-within:ring-blue-100 transition-all shadow-inner w-48 lg:w-56 xl:w-72 2xl:w-80">
+                <Search size={16} className="text-slate-400" />
+                <input type="text" placeholder="Search resources, lessons..." className="bg-transparent border-none focus:outline-none text-xs lg:text-sm ml-2 lg:ml-3 w-full text-slate-600 placeholder-slate-400 font-medium" />
               </div>
               <div className="relative">
-                <button onClick={() => { setIsNotificationsOpen(!isNotificationsOpen); setIsProfileOpen(false); }} className={`relative p-2.5 md:p-3 rounded-full transition-all ${isNotificationsOpen ? 'bg-blue-50 text-blue-600' : 'text-slate-500 hover:bg-white hover:shadow-md hover:text-slate-700'}`}>
-                  <Bell size={20} />
-                  <span className="absolute top-2 right-2.5 w-2 h-2 bg-red-500 rounded-full border-2 border-white"></span>
+                <button onClick={() => { setIsNotificationsOpen(!isNotificationsOpen); setIsProfileOpen(false); }} className={`relative p-2 md:p-2.5 lg:p-2.5 xl:p-3 rounded-full transition-all ${isNotificationsOpen ? 'bg-blue-50 text-blue-600' : 'text-slate-500 hover:bg-white hover:shadow-md hover:text-slate-700'}`}>
+                  <Bell size={18} className="lg:w-5 lg:h-5" />
+                  <span className="absolute top-1.5 right-2 w-1.5 h-1.5 lg:w-2 lg:h-2 bg-red-500 rounded-full border-2 border-white"></span>
                 </button>
                 {isNotificationsOpen && (
                   <div className="absolute top-14 right-[-50px] md:right-0 w-80 bg-white rounded-2xl shadow-2xl border border-slate-100 py-2 z-50 animate-in fade-in slide-in-from-top-2">
@@ -702,8 +739,8 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                 )}
               </div>
               <div className="relative">
-                <button onClick={() => { setIsProfileOpen(!isProfileOpen); setIsNotificationsOpen(false); }} className="w-10 h-10 md:w-11 md:h-11 rounded-full bg-gradient-to-r from-cyan-500 to-blue-500 p-[2px] shadow-lg shadow-blue-200 transition-transform active:scale-95 focus:outline-none hover:shadow-xl">
-                  <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-[#0060A9] font-black text-sm">
+                <button onClick={() => { setIsProfileOpen(!isProfileOpen); setIsNotificationsOpen(false); }} className="w-8 h-8 md:w-9 md:h-9 lg:w-10 lg:h-10 xl:w-11 xl:h-11 rounded-full bg-gradient-to-r from-cyan-500 to-blue-500 p-[2px] shadow-lg shadow-blue-200 transition-transform active:scale-95 focus:outline-none hover:shadow-xl">
+                  <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-[#0060A9] font-black text-xs lg:text-sm">
                     {username.charAt(0).toUpperCase()}
                   </div>
                 </button>
@@ -743,11 +780,11 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
             </div>
           </header>
         )}
-        <main className="flex-1 overflow-y-auto p-4 md:p-8 scrollbar-hide bg-[#F8FAFC] relative">
+        <main className="flex-1 overflow-y-auto p-3 md:p-5 lg:p-6 xl:p-8 2xl:p-10 scrollbar-hide bg-[#F8FAFC] relative">
           {isPracticeOpen ? (
             isSelectingQuestions ? (
               /* ── QUESTION SELECTION PHASE ── */
-              <div className="flex flex-col max-w-5xl mx-auto w-full animate-in fade-in slide-in-from-bottom-4 duration-500 mb-8">
+              <div className="flex flex-col max-w-5xl 2xl:max-w-6xl mx-auto w-full animate-in fade-in slide-in-from-bottom-4 duration-500 mb-6 xl:mb-8">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-3">
                     <button onClick={closePracticeSession} className="bg-white p-2 rounded-xl border border-slate-100 text-slate-500 hover:text-[#00A0E3] shadow-sm transition-all flex-shrink-0">
@@ -817,59 +854,59 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                 </div>
               </div>
             ) : (
-             <div className="flex flex-col h-full md:h-auto max-w-5xl mx-auto w-full animate-in fade-in slide-in-from-bottom-4 duration-500 mb-8">
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 mb-3 md:mb-4">
-                   <div className="flex items-center gap-2 md:gap-3 w-full md:w-auto">
-                      <button onClick={closePracticeSession} className="bg-white p-2 rounded-lg border border-slate-100 text-slate-500 hover:text-[#00A0E3] hover:border-blue-100 shadow-sm transition-all flex-shrink-0">
-                        <ArrowLeft size={16} />
+             <div className="flex flex-col h-full md:h-auto max-w-5xl 2xl:max-w-6xl mx-auto w-full animate-in fade-in slide-in-from-bottom-4 duration-500 mb-6 xl:mb-8">
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-2 lg:gap-3 mb-3 lg:mb-4">
+                   <div className="flex items-center gap-2 lg:gap-3 w-full md:w-auto">
+                      <button onClick={closePracticeSession} className="bg-white p-1.5 lg:p-2 rounded-lg border border-slate-100 text-slate-500 hover:text-[#00A0E3] hover:border-blue-100 shadow-sm transition-all flex-shrink-0">
+                        <ArrowLeft size={14} className="lg:w-4 lg:h-4" />
                       </button>
                       <div className="min-w-0">
-                        <h2 className="text-sm md:text-base font-bold text-slate-800 tracking-tight flex items-center gap-1.5 truncate">
+                        <h2 className="text-xs md:text-sm lg:text-base xl:text-lg font-bold text-slate-800 tracking-tight flex items-center gap-1.5 truncate">
                            <span className="truncate">{activePracticeQuestionId ? 'Solve Question' : 'Practice Arena'}</span>
-                           {activePracticeQuestionId && <span className="text-[10px] md:text-xs font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded whitespace-nowrap">Q{practiceQuestions.findIndex(q => q.id === activePracticeQuestionId) + 1}</span>}
+                           {activePracticeQuestionId && <span className="text-[9px] md:text-[10px] lg:text-xs font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded whitespace-nowrap">Q{practiceQuestions.findIndex(q => q.id === activePracticeQuestionId) + 1}</span>}
                         </h2>
-                        <p className="text-[9px] md:text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate">{practiceConfig.domain} • {practiceConfig.proficiency}</p>
+                        <p className="text-[8px] md:text-[9px] lg:text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate">{practiceConfig.domain} • {practiceConfig.proficiency}</p>
                       </div>
                    </div>
                    <div className="flex items-center gap-2 w-full md:w-auto justify-between md:justify-end">
-                      <div className="bg-white px-2.5 md:px-3 py-1.5 rounded-lg font-bold text-[10px] md:text-xs flex items-center gap-1.5 shadow-sm border border-slate-100 text-[#0060A9]">
-                        <Timer size={13} /> <span className="font-mono text-xs">{formatTime(questionTimer)}</span>
+                      <div className="bg-white px-2 md:px-2.5 lg:px-3 py-1 lg:py-1.5 rounded-lg font-bold text-[9px] md:text-[10px] lg:text-xs flex items-center gap-1.5 shadow-sm border border-slate-100 text-[#0060A9]">
+                        <Timer size={12} className="lg:w-3.5 lg:h-3.5" /> <span className="font-mono text-[10px] lg:text-xs">{formatTime(questionTimer)}</span>
                       </div>
-                      <button className="bg-indigo-50 text-indigo-600 px-2.5 md:px-3 py-1.5 rounded-lg font-bold text-[10px] md:text-xs hover:bg-indigo-100 transition-colors flex items-center gap-1.5">
-                        <HelpCircle size={13} /> Tutorial
+                      <button className="bg-indigo-50 text-indigo-600 px-2 md:px-2.5 lg:px-3 py-1 lg:py-1.5 rounded-lg font-bold text-[9px] md:text-[10px] lg:text-xs hover:bg-indigo-100 transition-colors flex items-center gap-1.5">
+                        <HelpCircle size={12} className="lg:w-3.5 lg:h-3.5" /> Tutorial
                       </button>
                    </div>
                 </div>
                 {/* Practice Interface Implementation */}
-                <div className="flex-1 md:flex-none bg-white rounded-xl md:rounded-2xl shadow-lg border border-slate-100 overflow-hidden flex flex-col relative md:min-h-[420px]">
+                <div className="flex-1 md:flex-none bg-white rounded-xl lg:rounded-2xl shadow-lg border border-slate-100 overflow-hidden flex flex-col relative md:min-h-[380px] lg:min-h-[420px] xl:min-h-[480px]">
                    {activePracticeQuestionId === null ? (
-                      <div className="flex-1 overflow-y-auto p-3 md:p-5 scrollbar-hide">
-                         <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-3 md:mb-4 gap-2">
-                            <h3 className="font-bold text-xs md:text-sm text-slate-700">Question Queue ({practiceQuestions.length})</h3>
+                      <div className="flex-1 overflow-y-auto p-3 md:p-4 lg:p-5 xl:p-6 scrollbar-hide">
+                         <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-2 md:mb-3 lg:mb-4 gap-2">
+                            <h3 className="font-bold text-xs md:text-xs lg:text-sm xl:text-base text-slate-700">Question Queue ({practiceQuestions.length})</h3>
                             <div className="flex gap-1.5 self-start md:self-auto">
                                <span className="px-2 py-0.5 bg-green-50 text-green-700 text-[9px] md:text-[10px] font-bold rounded-full border border-green-100">
-                                 {Object.values(practiceAnswers).filter(a => practiceQuestions.find(q => q.id === parseInt(Object.keys(practiceAnswers).find(k => parseInt(k) === q.id) || "0"))?.correctAnswer === a).length} Correct
+                                 {practiceQuestions.filter(q => q.type !== 'DESCRIPTIVE' && practiceAnswers[q.id] === q.correctAnswer).length} Correct
                                </span>
                                <span className="px-2 py-0.5 bg-slate-100 text-slate-500 text-[9px] md:text-[10px] font-bold rounded-full border border-slate-200">
-                                 {Object.keys(practiceAnswers).length}/{practiceQuestions.length} Attempted
+                                 {practiceQuestions.filter(q => q.type === 'DESCRIPTIVE' ? !!(descriptiveAnswers[q.id] && descriptiveAnswers[q.id].trim()) : practiceAnswers[q.id] !== undefined && practiceAnswers[q.id] !== null).length}/{practiceQuestions.length} Attempted
                                </span>
                             </div>
                          </div>
-                         <div className="grid gap-2 md:gap-2.5">
+                         <div className="grid gap-1.5 md:gap-2 lg:gap-2.5 xl:gap-3">
                             {practiceQuestions.map((q, idx) => {
                                const status = getPracticeQuestionStatus(q.id);
                                const isCorrect = status === 'correct';
                                const isWrong = status === 'incorrect';
                                const aiResult = aiCorrectionResults[q.id];
                                return (
-                                 <div key={q.id} onClick={() => setActivePracticeQuestionId(q.id)} className={`group p-2.5 md:p-3 rounded-xl border transition-all duration-200 cursor-pointer flex items-center justify-between hover:shadow-md hover:-translate-y-0.5 relative overflow-hidden bg-white ${isCorrect ? 'border-green-200 shadow-green-50/50' : isWrong ? 'border-red-200 shadow-red-50/50' : 'border-slate-100 hover:border-blue-200'}`}>
+                                 <div key={q.id} onClick={() => setActivePracticeQuestionId(q.id)} className={`group p-2 md:p-2.5 lg:p-3 xl:p-3.5 rounded-lg lg:rounded-xl border transition-all duration-200 cursor-pointer flex items-center justify-between hover:shadow-md hover:-translate-y-0.5 relative overflow-hidden bg-white ${isCorrect ? 'border-green-200 shadow-green-50/50' : isWrong ? 'border-red-200 shadow-red-50/50' : 'border-slate-100 hover:border-blue-200'}`}>
                                     <div className="absolute left-0 top-0 bottom-0 w-0.5 md:w-1 bg-[#00A0E3] opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                                    <div className="flex items-center gap-2 md:gap-3 flex-1 min-w-0">
-                                       <div className={`w-7 h-7 md:w-8 md:h-8 rounded-lg flex items-center justify-center font-bold text-[10px] md:text-xs shadow-sm border transition-colors flex-shrink-0 ${isCorrect ? 'bg-green-100 text-green-700 border-green-200' : isWrong ? 'bg-red-100 text-red-700 border-red-200' : 'bg-slate-50 text-slate-500 border-slate-200 group-hover:bg-[#00A0E3] group-hover:text-white group-hover:border-blue-400'}`}>{idx + 1}</div>
+                                    <div className="flex items-center gap-2 md:gap-2.5 lg:gap-3 flex-1 min-w-0">
+                                       <div className={`w-6 h-6 md:w-7 md:h-7 lg:w-8 lg:h-8 xl:w-9 xl:h-9 rounded-md lg:rounded-lg flex items-center justify-center font-bold text-[9px] md:text-[10px] lg:text-xs xl:text-sm shadow-sm border transition-colors flex-shrink-0 ${isCorrect ? 'bg-green-100 text-green-700 border-green-200' : isWrong ? 'bg-red-100 text-red-700 border-red-200' : 'bg-slate-50 text-slate-500 border-slate-200 group-hover:bg-[#00A0E3] group-hover:text-white group-hover:border-blue-400'}`}>{idx + 1}</div>
                                        <div className="min-w-0 flex-1">
-                                          <h4 className={`font-semibold text-[11px] md:text-xs mb-0.5 truncate ${isCorrect ? 'text-green-800' : isWrong ? 'text-red-800' : 'text-slate-800 group-hover:text-[#00A0E3] transition-colors'}`}>{q.text}</h4>
+                                          <h4 className={`font-semibold text-[10px] md:text-[11px] lg:text-xs xl:text-sm mb-0.5 truncate ${isCorrect ? 'text-green-800' : isWrong ? 'text-red-800' : 'text-slate-800 group-hover:text-[#00A0E3] transition-colors'}`}>{q.text}</h4>
                                           <div className="flex items-center gap-1.5">
-                                             <span className={`text-[8px] px-1.5 py-0.5 rounded border font-bold uppercase tracking-wider ${q.difficulty === 'EASY' ? 'bg-green-50 text-green-600 border-green-100' : q.difficulty === 'MEDIUM' ? 'bg-yellow-50 text-yellow-600 border-yellow-100' : 'bg-red-50 text-red-600 border-red-100'}`}>{q.difficulty}</span>
+                                             <span className={`text-[7px] lg:text-[8px] xl:text-[9px] px-1 lg:px-1.5 py-0.5 rounded border font-bold uppercase tracking-wider ${q.difficulty === 'EASY' ? 'bg-green-50 text-green-600 border-green-100' : q.difficulty === 'MEDIUM' ? 'bg-yellow-50 text-yellow-600 border-yellow-100' : 'bg-red-50 text-red-600 border-red-100'}`}>{q.difficulty}</span>
                                              {aiResult && !aiResult.loading && (
                                                <span className={`text-[8px] px-1.5 py-0.5 rounded font-bold ${aiResult.isCorrect ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-600'}`}>
                                                  {aiResult.isCorrect ? 'AI: Correct' : 'AI: Incorrect'}
@@ -891,7 +928,10 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                            const activeQ = practiceQuestions.find(q => q.id === activePracticeQuestionId);
                            const activeIdx = practiceQuestions.findIndex(q => q.id === activePracticeQuestionId);
                            const currentAnswer = practiceAnswers[activeQ.id];
-                           const isAnswered = currentAnswer !== undefined && currentAnswer !== null;
+                           const isDescriptive = activeQ.type === 'DESCRIPTIVE';
+                           const isAnswered = isDescriptive
+                             ? !!(descriptiveAnswers[activeQ.id] && descriptiveAnswers[activeQ.id].trim())
+                             : currentAnswer !== undefined && currentAnswer !== null;
 
                            // --- RENDER DEDICATED VIEWS ---
                            if (activeDetailView === 'concepts') {
@@ -956,11 +996,9 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                                     </p>
                                  </div>
                                  <div className="flex-1 md:flex-none overflow-y-auto md:overflow-visible p-4 md:p-6">
-                                    <div className="max-w-4xl mx-auto bg-white p-4 md:p-8 rounded-xl shadow-lg border border-slate-100">
-                                       <div className="prose prose-slate max-w-none">
-                                          <div className="text-[11px] md:text-xs text-slate-700 leading-relaxed whitespace-pre-line font-medium">
-                                            <RichTextRenderer text={activeQ.solution} />
-                                          </div>
+                                    <div className="max-w-4xl mx-auto bg-white p-4 md:p-6 lg:p-8 rounded-xl shadow-lg border border-slate-100">
+                                       <div className="text-[11px] md:text-xs lg:text-sm text-slate-700 leading-relaxed font-medium">
+                                         <RichTextRenderer text={activeQ.solution} />
                                        </div>
                                     </div>
                                  </div>
@@ -974,43 +1012,43 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                            return (
                              <div className="flex flex-col h-full md:h-auto animate-in fade-in duration-300">
                                 {/* Question Header Area */}
-                                <div className="p-3 md:p-5 border-b border-slate-100 bg-slate-50/30 relative">
+                                <div className="p-3 md:p-4 lg:p-5 xl:p-6 border-b border-slate-100 bg-slate-50/30 relative">
                                    <div className="absolute top-0 right-0 w-40 h-40 bg-gradient-to-br from-blue-50 to-transparent rounded-bl-full opacity-50 pointer-events-none"></div>
 
                                    <div className="relative z-10">
-                                      <div className="flex justify-between items-start mb-2 md:mb-3">
+                                      <div className="flex justify-between items-start mb-2 lg:mb-3">
                                          <div className="flex gap-1.5">
-                                            <span className={`text-[8px] md:text-[10px] font-bold px-1.5 py-0.5 md:px-2 rounded uppercase tracking-wide border
+                                            <span className={`text-[7px] md:text-[8px] lg:text-[9px] xl:text-[10px] font-bold px-1.5 py-0.5 lg:px-2 rounded uppercase tracking-wide border
                                                ${activeQ.difficulty === 'EASY' ? 'bg-green-50 text-green-700 border-green-200' :
                                                  activeQ.difficulty === 'MEDIUM' ? 'bg-yellow-50 text-yellow-700 border-yellow-200' :
                                                  'bg-red-50 text-red-700 border-red-200'}`}>
                                                {activeQ.difficulty}
                                             </span>
-                                            <span className="text-[8px] md:text-[10px] font-bold px-1.5 py-0.5 md:px-2 bg-slate-100 text-slate-500 border border-slate-200 rounded uppercase tracking-wide">
+                                            <span className="text-[7px] md:text-[8px] lg:text-[9px] xl:text-[10px] font-bold px-1.5 py-0.5 lg:px-2 bg-slate-100 text-slate-500 border border-slate-200 rounded uppercase tracking-wide">
                                                {activeQ.type}
                                             </span>
                                          </div>
-                                         <div className="flex items-center gap-1.5 text-[9px] md:text-[10px] font-bold text-slate-400">
-                                            <Timer size={12} /> {formatTime(questionTimer)}
+                                         <div className="flex items-center gap-1.5 text-[8px] md:text-[9px] lg:text-[10px] font-bold text-slate-400">
+                                            <Timer size={11} className="lg:w-3 lg:h-3" /> {formatTime(questionTimer)}
                                          </div>
                                       </div>
 
-                                      <h2 className="text-xs md:text-sm font-semibold text-slate-900 leading-relaxed">
+                                      <h2 className="text-[11px] md:text-xs lg:text-sm xl:text-base font-semibold text-slate-900 leading-relaxed">
                                         {activeQ.text}
                                       </h2>
                                    </div>
                                 </div>
 
                                 {/* Answer & Interaction Area */}
-                                <div className="flex-1 md:flex-none overflow-y-auto md:overflow-visible p-3 md:p-5 bg-white">
+                                <div className="flex-1 md:flex-none overflow-y-auto md:overflow-visible p-3 md:p-4 lg:p-5 xl:p-6 bg-white">
                                    {activeQ.type === 'MCQ' ? (
-                                     <div className="grid gap-2 md:gap-2.5 max-w-3xl">
+                                     <div className="grid gap-1.5 md:gap-2 lg:gap-2.5 xl:gap-3 max-w-3xl">
                                        {activeQ.options.map((opt: string, optIdx: number) => {
                                          const isSelected = currentAnswer === optIdx;
                                          const isCorrectOption = activeQ.correctAnswer === optIdx;
 
                                          let btnClass = "border-slate-200 hover:border-blue-300 hover:bg-slate-50";
-                                         let icon = <span className="text-[10px] md:text-xs font-bold text-slate-400">{String.fromCharCode(65 + optIdx)}</span>;
+                                         let icon = <span className="text-[9px] md:text-[10px] lg:text-xs font-bold text-slate-400">{String.fromCharCode(65 + optIdx)}</span>;
 
                                          if (isAnswered && aiResult && !aiResult.loading) {
                                             if (isSelected && isCorrectOption) {
@@ -1035,13 +1073,13 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                                              key={optIdx}
                                              onClick={() => !(isAnswered && aiResult && !aiResult.loading) && handlePracticeAnswer(activeQ.id, optIdx)}
                                              disabled={!!(isAnswered && aiResult && !aiResult.loading)}
-                                             className={`w-full p-2.5 md:p-3 rounded-xl border-2 text-left transition-all duration-200 flex items-center gap-2.5 md:gap-3 group ${btnClass}`}
+                                             className={`w-full p-2 md:p-2.5 lg:p-3 xl:p-3.5 rounded-lg lg:rounded-xl border-2 text-left transition-all duration-200 flex items-center gap-2 md:gap-2.5 lg:gap-3 group ${btnClass}`}
                                            >
-                                              <div className={`w-6 h-6 md:w-7 md:h-7 rounded-lg bg-white border flex items-center justify-center shadow-sm flex-shrink-0
+                                              <div className={`w-5 h-5 md:w-6 md:h-6 lg:w-7 lg:h-7 xl:w-8 xl:h-8 rounded-md lg:rounded-lg bg-white border flex items-center justify-center shadow-sm flex-shrink-0
                                                 ${isAnswered && aiResult && !aiResult.loading && (isSelected || isCorrectOption) ? 'border-transparent' : 'border-slate-200'}`}>
                                                  {icon}
                                               </div>
-                                              <span className={`font-medium text-[11px] md:text-xs ${isAnswered && aiResult && !aiResult.loading && (isSelected || isCorrectOption) ? 'text-slate-900' : 'text-slate-600'}`}>
+                                              <span className={`font-medium text-[10px] md:text-[11px] lg:text-xs xl:text-sm ${isAnswered && aiResult && !aiResult.loading && (isSelected || isCorrectOption) ? 'text-slate-900' : 'text-slate-600'}`}>
                                                 {opt}
                                               </span>
                                            </button>
@@ -1050,30 +1088,18 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                                      </div>
                                    ) : (
                                      <div className="space-y-4 max-w-4xl">
-                                        <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-                                           <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-3">
-                                              <ImageIcon size={14} className="text-slate-400" />
-                                              Add Solution Images
-                                           </label>
-                                           <div className="flex gap-3">
-                                              <button className="flex flex-col items-center justify-center gap-1.5 w-20 h-20 md:w-24 md:h-24 border-2 border-dashed border-blue-200 bg-blue-50 rounded-xl text-blue-500 hover:bg-blue-100 transition-colors">
-                                                <Camera size={18} />
-                                                <span className="text-[10px] font-bold">Camera</span>
-                                              </button>
-                                              <button className="flex flex-col items-center justify-center gap-1.5 w-20 h-20 md:w-24 md:h-24 border-2 border-dashed border-slate-300 bg-white rounded-xl text-slate-400 hover:border-blue-300 hover:text-blue-500 transition-colors">
-                                                <ImageIcon size={18} />
-                                                <span className="text-[10px] font-bold">Gallery</span>
-                                              </button>
-                                           </div>
-                                        </div>
                                         <div className="relative">
                                            <textarea
-                                             className="w-full h-32 md:h-40 p-3 md:p-4 rounded-xl bg-white border-2 border-slate-200 focus:outline-none focus:ring-4 focus:ring-blue-50 focus:border-[#00A0E3] resize-none font-medium text-slate-700 text-xs md:text-sm leading-relaxed placeholder-slate-300"
-                                             placeholder="Type your detailed solution here..."
+                                             value={descriptiveAnswers[activeQ.id] || ''}
+                                             onChange={(e) => setDescriptiveAnswers(prev => ({ ...prev, [activeQ.id]: e.target.value }))}
+                                             className="w-full h-40 md:h-52 p-3 md:p-4 rounded-xl bg-white border-2 border-slate-200 focus:outline-none focus:ring-4 focus:ring-blue-50 focus:border-[#00A0E3] resize-none font-mono text-slate-700 text-xs md:text-sm leading-relaxed placeholder-slate-300"
+                                             placeholder="Type your answer or code here..."
                                            ></textarea>
-                                           <button className="absolute bottom-3 right-3 p-2 bg-[#00A0E3] text-white rounded-lg hover:bg-[#008bc5] transition-colors shadow-md">
-                                              <Send size={14} />
-                                           </button>
+                                           {descriptiveAnswers[activeQ.id]?.trim() && (
+                                             <div className="absolute bottom-3 right-3 flex items-center gap-1 text-[9px] text-slate-400 font-medium">
+                                               <CheckCircle2 size={10} className="text-green-500" /> Answer saved
+                                             </div>
+                                           )}
                                         </div>
                                      </div>
                                    )}
@@ -1096,7 +1122,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                                              {aiResult.isCorrect ? <CheckCircle2 size={14} className="text-green-600" /> : <X size={14} className="text-red-600" />}
                                              {aiResult.isCorrect ? 'Correct Answer!' : 'Incorrect Answer'}
                                            </div>
-                                           <p className="text-[11px] leading-relaxed font-medium">{aiResult.result}</p>
+                                           <div className="text-[11px] leading-relaxed font-medium"><RichTextRenderer text={aiResult.result || ''} /></div>
                                          </div>
                                        )}
                                      </div>
@@ -1104,37 +1130,37 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                                 </div>
 
                                 {/* Bottom Toolbar */}
-                                <div className="p-2.5 md:p-3.5 bg-white border-t border-slate-100 flex flex-wrap items-center gap-2 justify-between sticky bottom-0 z-20">
-                                   <div className="flex flex-wrap gap-1.5 md:gap-2 w-full md:w-auto">
+                                <div className="p-2 md:p-2.5 lg:p-3 xl:p-4 bg-white border-t border-slate-100 flex flex-wrap items-center gap-1.5 lg:gap-2 justify-between sticky bottom-0 z-20">
+                                   <div className="flex flex-wrap gap-1 md:gap-1.5 lg:gap-2 w-full md:w-auto">
                                       <button
                                         onClick={() => setActivePracticeQuestionId(null)}
-                                        className="flex-1 md:flex-none px-3 md:px-4 py-1.5 md:py-2 rounded-lg font-bold text-[10px] md:text-xs text-slate-500 bg-slate-100 hover:bg-slate-200 transition-colors whitespace-nowrap"
+                                        className="flex-1 md:flex-none px-2.5 md:px-3 lg:px-4 py-1 md:py-1.5 lg:py-2 rounded-md lg:rounded-lg font-bold text-[9px] md:text-[10px] lg:text-xs text-slate-500 bg-slate-100 hover:bg-slate-200 transition-colors whitespace-nowrap"
                                       >
                                         Back to List
                                       </button>
 
                                       <button
                                         onClick={() => setActiveDetailView('concepts')}
-                                        className="flex-1 md:flex-none px-3 md:px-4 py-1.5 md:py-2 rounded-lg font-bold text-[10px] md:text-xs bg-white border border-indigo-100 text-indigo-600 hover:bg-indigo-50 transition-all shadow-sm whitespace-nowrap"
+                                        className="flex-1 md:flex-none px-2.5 md:px-3 lg:px-4 py-1 md:py-1.5 lg:py-2 rounded-md lg:rounded-lg font-bold text-[9px] md:text-[10px] lg:text-xs bg-white border border-indigo-100 text-indigo-600 hover:bg-indigo-50 transition-all shadow-sm whitespace-nowrap"
                                       >
                                         Concepts
                                       </button>
 
                                       <button
                                         onClick={() => setActiveDetailView('solution')}
-                                        className="flex-1 md:flex-none px-3 md:px-4 py-1.5 md:py-2 rounded-lg font-bold text-[10px] md:text-xs bg-white border border-teal-100 text-teal-600 hover:bg-teal-50 transition-all shadow-sm whitespace-nowrap"
+                                        className="flex-1 md:flex-none px-2.5 md:px-3 lg:px-4 py-1 md:py-1.5 lg:py-2 rounded-md lg:rounded-lg font-bold text-[9px] md:text-[10px] lg:text-xs bg-white border border-teal-100 text-teal-600 hover:bg-teal-50 transition-all shadow-sm whitespace-nowrap"
                                       >
                                         Solution
                                       </button>
                                    </div>
 
-                                   <div className="flex gap-1.5 md:gap-2 w-full md:w-auto mt-1.5 md:mt-0">
+                                   <div className="flex gap-1 md:gap-1.5 lg:gap-2 w-full md:w-auto mt-1 md:mt-0">
                                       <button
                                         onClick={() => aiCorrectQuestion(activeQ.id)}
                                         disabled={!isAnswered || (aiResult && aiResult.loading)}
-                                        className="flex-1 md:flex-none px-3 md:px-5 py-1.5 md:py-2 rounded-lg font-bold text-[10px] md:text-xs bg-gradient-to-r from-purple-500 to-pink-500 text-white shadow-md shadow-purple-200 hover:opacity-90 hover:scale-105 transition-all whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+                                        className="flex-1 md:flex-none px-2.5 md:px-4 lg:px-5 py-1 md:py-1.5 lg:py-2 rounded-md lg:rounded-lg font-bold text-[9px] md:text-[10px] lg:text-xs bg-gradient-to-r from-purple-500 to-pink-500 text-white shadow-md shadow-purple-200 hover:opacity-90 hover:scale-105 transition-all whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1 lg:gap-1.5"
                                       >
-                                        {aiResult?.loading ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                                        {aiResult?.loading ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} className="lg:w-3 lg:h-3" />}
                                         AI Correct
                                       </button>
 
@@ -1142,9 +1168,9 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                                         <button
                                           onClick={aiCorrectAllQuestions}
                                           disabled={isSubmittingAll}
-                                          className="flex-1 md:flex-none px-3 md:px-5 py-1.5 md:py-2 rounded-lg font-bold text-[10px] md:text-xs bg-gradient-to-r from-[#00A0E3] to-[#0060A9] text-white shadow-md shadow-blue-200 hover:opacity-90 transition-all whitespace-nowrap disabled:opacity-60 flex items-center justify-center gap-1.5"
+                                          className="flex-1 md:flex-none px-2.5 md:px-4 lg:px-5 py-1 md:py-1.5 lg:py-2 rounded-md lg:rounded-lg font-bold text-[9px] md:text-[10px] lg:text-xs bg-gradient-to-r from-[#00A0E3] to-[#0060A9] text-white shadow-md shadow-blue-200 hover:opacity-90 transition-all whitespace-nowrap disabled:opacity-60 flex items-center justify-center gap-1 lg:gap-1.5"
                                         >
-                                          {isSubmittingAll ? <Loader2 size={12} className="animate-spin" /> : <ClipboardCheck size={12} />}
+                                          {isSubmittingAll ? <Loader2 size={11} className="animate-spin" /> : <ClipboardCheck size={11} className="lg:w-3 lg:h-3" />}
                                           Submit All for AI Correct
                                         </button>
                                       ) : (
@@ -1152,7 +1178,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                                           onClick={() => {
                                              if (activeIdx < practiceQuestions.length - 1) setActivePracticeQuestionId(practiceQuestions[activeIdx + 1].id);
                                           }}
-                                          className="flex-1 md:flex-none px-3 md:px-5 py-1.5 md:py-2 rounded-lg font-bold text-[10px] md:text-xs bg-[#00A0E3] text-white hover:bg-[#008bc5] shadow-md shadow-blue-200 transition-all whitespace-nowrap"
+                                          className="flex-1 md:flex-none px-2.5 md:px-4 lg:px-5 py-1 md:py-1.5 lg:py-2 rounded-md lg:rounded-lg font-bold text-[9px] md:text-[10px] lg:text-xs bg-[#00A0E3] text-white hover:bg-[#008bc5] shadow-md shadow-blue-200 transition-all whitespace-nowrap"
                                         >
                                           Next
                                         </button>
@@ -1170,46 +1196,46 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
           ) : (
             <>
               {activeTab === 'overview' && (
-                <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
-                  {/* Progress Banner & Practice Config - Kept same as previous */}
-                  <div className="bg-gradient-to-r from-[#0060A9] to-[#00A0E3] rounded-3xl p-8 text-white relative overflow-hidden shadow-2xl shadow-blue-200 group">
-                    <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+                <div className="space-y-4 md:space-y-6 lg:space-y-7 xl:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
+                  {/* Progress Banner */}
+                  <div className="bg-gradient-to-r from-[#0060A9] to-[#00A0E3] rounded-xl md:rounded-2xl lg:rounded-2xl xl:rounded-3xl p-4 md:p-5 lg:p-6 xl:p-8 2xl:p-10 text-white relative overflow-hidden shadow-xl xl:shadow-2xl shadow-blue-200 group">
+                    <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 lg:gap-6">
                       <div>
-                        <div className="flex items-center gap-2 mb-2">
-                           <span className="px-3 py-1 bg-white/20 rounded-lg text-xs font-bold backdrop-blur-md border border-white/10 shadow-sm">Week 2 in progress</span>
-                           <div className="animate-bounce"><Sparkles size={16} className="text-yellow-300 fill-yellow-300" /></div>
+                        <div className="flex items-center gap-2 mb-1.5 lg:mb-2">
+                           <span className="px-2 lg:px-3 py-0.5 lg:py-1 bg-white/20 rounded-lg text-[10px] lg:text-xs font-bold backdrop-blur-md border border-white/10 shadow-sm">Week 2 in progress</span>
+                           <div className="animate-bounce"><Sparkles size={14} className="lg:w-4 lg:h-4 text-yellow-300 fill-yellow-300" /></div>
                         </div>
-                        <h3 className="text-4xl font-black mb-3 tracking-tight">Resume Week 2</h3>
-                        <p className="text-blue-50 mb-8 max-w-lg leading-relaxed text-lg font-light">Master Zero-shot and Few-shot prompting techniques.</p>
-                        <button onClick={() => setActiveTab('curriculum')} className="bg-white text-[#0060A9] px-8 py-3.5 rounded-2xl font-bold text-sm hover:bg-blue-50 hover:shadow-xl hover:-translate-y-1 transition-all shadow-lg flex items-center gap-2 group">
-                          <PlayCircle size={20} className="group-hover:scale-110 transition-transform" /> Continue Learning
+                        <h3 className="text-xl md:text-2xl lg:text-3xl xl:text-4xl 2xl:text-5xl font-black mb-1.5 lg:mb-3 tracking-tight">Resume Week 2</h3>
+                        <p className="text-blue-50 mb-4 lg:mb-6 xl:mb-8 max-w-lg leading-relaxed text-xs md:text-sm lg:text-base xl:text-lg font-light">Master Zero-shot and Few-shot prompting techniques.</p>
+                        <button onClick={() => setActiveTab('curriculum')} className="bg-white text-[#0060A9] px-4 md:px-6 lg:px-7 xl:px-8 py-2 md:py-2.5 lg:py-3 xl:py-3.5 rounded-xl lg:rounded-2xl font-bold text-xs lg:text-sm hover:bg-blue-50 hover:shadow-xl hover:-translate-y-1 transition-all shadow-lg flex items-center gap-2 group">
+                          <PlayCircle size={16} className="lg:w-5 lg:h-5 group-hover:scale-110 transition-transform" /> Continue Learning
                         </button>
                       </div>
-                      <div className="bg-white/10 backdrop-blur-md p-6 rounded-3xl border border-white/20 min-w-[240px] shadow-xl">
-                        <div className="flex justify-between items-end mb-2">
-                          <span className="text-4xl font-black tracking-tight">28%</span>
-                          <span className="text-xs font-bold text-blue-100 mb-1 uppercase tracking-wider">Completed</span>
+                      <div className="bg-white/10 backdrop-blur-md p-3 md:p-4 lg:p-5 xl:p-6 rounded-xl lg:rounded-2xl xl:rounded-3xl border border-white/20 min-w-[180px] lg:min-w-[220px] xl:min-w-[240px] shadow-xl">
+                        <div className="flex justify-between items-end mb-1.5 lg:mb-2">
+                          <span className="text-2xl md:text-3xl lg:text-3xl xl:text-4xl font-black tracking-tight">28%</span>
+                          <span className="text-[10px] lg:text-xs font-bold text-blue-100 mb-0.5 lg:mb-1 uppercase tracking-wider">Completed</span>
                         </div>
-                        <div className="w-full bg-black/20 h-2.5 rounded-full overflow-hidden mb-4">
+                        <div className="w-full bg-black/20 h-1.5 lg:h-2 xl:h-2.5 rounded-full overflow-hidden mb-2 lg:mb-3 xl:mb-4">
                           <div className="bg-white h-full rounded-full w-[28%] shadow-[0_0_15px_rgba(255,255,255,0.8)] relative overflow-hidden">
                             <div className="absolute inset-0 bg-white/30 animate-[shimmer_2s_infinite] skew-x-12"></div>
                           </div>
                         </div>
-                        <div className="flex justify-between text-xs font-medium text-blue-100">
+                        <div className="flex justify-between text-[10px] lg:text-xs font-medium text-blue-100">
                            <span>12 Hours Done</span>
                            <span>35 Hours Total</span>
                         </div>
                       </div>
                     </div>
                   </div>
-                  <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
-                      <div className="flex items-center justify-between mb-4">
+                  <div className="bg-white rounded-xl lg:rounded-2xl p-3 md:p-4 lg:p-5 xl:p-6 shadow-sm border border-slate-100">
+                      <div className="flex items-center justify-between mb-3 lg:mb-4">
                           <div>
-                              <h3 className="text-base font-bold text-slate-800">AI Skill Practice</h3>
-                              <p className="text-slate-400 text-xs font-medium">Customize your training session</p>
+                              <h3 className="text-sm lg:text-base xl:text-lg font-bold text-slate-800">AI Skill Practice</h3>
+                              <p className="text-slate-400 text-[10px] lg:text-xs font-medium">Customize your training session</p>
                           </div>
                       </div>
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3 lg:gap-4 mb-3 lg:mb-4">
                           <div className="space-y-1">
                               <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1"><BarChart size={11} /> Level</label>
                               <div className="relative">
@@ -1254,8 +1280,8 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout, username }) => {
                           </div>
                       </div>
                       <div className="flex justify-center">
-                          <button onClick={startPracticeSession} className="bg-gradient-to-r from-[#00A0E3] to-[#0060A9] text-white px-8 py-2.5 rounded-xl font-bold text-xs hover:shadow-lg hover:-translate-y-0.5 transition-all shadow-md shadow-blue-200 flex items-center gap-2">
-                              <Rocket size={16} /> LET'S BEGIN
+                          <button onClick={startPracticeSession} className="bg-gradient-to-r from-[#00A0E3] to-[#0060A9] text-white px-6 lg:px-8 xl:px-10 py-2 lg:py-2.5 xl:py-3 rounded-lg lg:rounded-xl font-bold text-[10px] lg:text-xs xl:text-sm hover:shadow-lg hover:-translate-y-0.5 transition-all shadow-md shadow-blue-200 flex items-center gap-2">
+                              <Rocket size={14} className="lg:w-4 lg:h-4" /> LET'S BEGIN
                           </button>
                       </div>
                   </div>

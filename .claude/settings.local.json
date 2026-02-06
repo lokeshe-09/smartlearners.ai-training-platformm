@@ -6,7 +6,11 @@
       "Bash(npm run build:*)",
       "Bash(python manage.py makemigrations:*)",
       "Bash(npx tsc:*)",
-      "Bash(python manage.py check:*)"
+      "Bash(python manage.py check:*)",
+      "Bash(pip install:*)",
+      "WebSearch",
+      "WebFetch(domain:www.svgrepo.com)",
+      "WebFetch(domain:pixabay.com)"
     ]
   }
 }

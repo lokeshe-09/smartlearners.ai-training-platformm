@@ -254,19 +254,27 @@ def ai_grade_submission(request):
                 'saved_to_db': saved_to_db
             }, status=status.HTTP_200_OK)
         else:
+            error_msg = result.get('error', 'Grading failed')
+            if 'API key' in error_msg or 'PERMISSION_DENIED' in error_msg or 'not configured' in error_msg:
+                result['detailed_feedback'] = 'AI grading service is not configured. Please add a valid Gemini API key in backend/.env file.'
             return Response({
                 'success': False,
-                'message': result.get('error', 'Grading failed'),
+                'message': error_msg,
                 'grading_result': result,
                 'saved_to_db': saved_to_db
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            }, status=status.HTTP_200_OK)
 
     except Exception as e:
+        error_str = str(e)
+        if 'API key' in error_str or 'not configured' in error_str:
+            msg = 'AI grading service is not configured. Please add a valid Gemini API key in backend/.env file.'
+        else:
+            msg = f'An error occurred: {error_str}'
         return Response({
             'success': False,
-            'message': f'An error occurred: {str(e)}',
+            'message': msg,
             'grading_result': None
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        }, status=status.HTTP_200_OK)
 
 
 @api_view(['GET'])
@@ -521,18 +529,29 @@ def orca_chat(request):
                 'response': result.get('response', '')
             }, status=status.HTTP_200_OK)
         else:
+            error_msg = result.get('error', 'Failed to generate response')
+            # Provide user-friendly message based on error type
+            if 'API key' in error_msg or 'PERMISSION_DENIED' in error_msg or 'not configured' in error_msg:
+                friendly = 'AI service is not configured yet. Please ask your administrator to add a valid Gemini API key in backend/.env file.'
+            else:
+                friendly = 'I apologize, but I am having trouble right now. Please try again in a moment.'
             return Response({
                 'success': False,
-                'message': result.get('error', 'Failed to generate response'),
-                'response': result.get('response', 'Sorry, I could not process your request.')
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                'message': error_msg,
+                'response': friendly
+            }, status=status.HTTP_200_OK)
 
     except Exception as e:
+        error_str = str(e)
+        if 'API key' in error_str or 'not configured' in error_str:
+            friendly = 'AI service is not configured yet. Please ask your administrator to add a valid Gemini API key in backend/.env file.'
+        else:
+            friendly = 'I apologize, but I encountered an error. Please try again.'
         return Response({
             'success': False,
-            'message': f'An error occurred: {str(e)}',
-            'response': None
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            'message': error_str,
+            'response': friendly
+        }, status=status.HTTP_200_OK)
 
 
 # ============================================
@@ -571,10 +590,13 @@ def generate_exam(request):
         result = generate_exam_questions(difficulty, num_questions)
 
         if not result.get('success') or not result.get('questions'):
+            error_msg = result.get('error', 'Failed to generate questions')
+            if 'API key' in error_msg or 'not configured' in error_msg:
+                error_msg = 'AI service is not configured. Please add a valid Gemini API key in backend/.env file.'
             return Response({
                 'success': False,
-                'message': result.get('error', 'Failed to generate questions')
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                'message': error_msg
+            }, status=status.HTTP_200_OK)
 
         questions = result['questions']
 
@@ -606,10 +628,15 @@ def generate_exam(request):
         }, status=status.HTTP_201_CREATED)
 
     except Exception as e:
+        error_str = str(e)
+        if 'API key' in error_str or 'not configured' in error_str:
+            msg = 'AI service is not configured. Please add a valid Gemini API key in backend/.env file.'
+        else:
+            msg = f'An error occurred: {error_str}'
         return Response({
             'success': False,
-            'message': f'An error occurred: {str(e)}'
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            'message': msg
+        }, status=status.HTTP_200_OK)
 
 
 @csrf_exempt
@@ -768,11 +795,28 @@ def evaluate_project(request):
             'message': 'Project info and files are required',
         }, status=status.HTTP_400_BAD_REQUEST)
 
-    from .ai_grading import evaluate_project_files
-    result = evaluate_project_files(project_info, files_content)
+    try:
+        from .ai_grading import evaluate_project_files
+        result = evaluate_project_files(project_info, files_content)
 
-    return Response({
-        'success': result.get('success', False),
-        'message': 'Project evaluated successfully' if result.get('success') else result.get('error', 'Evaluation failed'),
-        'result': result,
-    })
+        if not result.get('success'):
+            error_msg = result.get('error', 'Evaluation failed')
+            if 'API key' in error_msg or 'not configured' in error_msg:
+                result['detailed_feedback'] = 'AI service is not configured. Please add a valid Gemini API key in backend/.env file.'
+
+        return Response({
+            'success': result.get('success', False),
+            'message': 'Project evaluated successfully' if result.get('success') else result.get('error', 'Evaluation failed'),
+            'result': result,
+        })
+    except Exception as e:
+        error_str = str(e)
+        if 'API key' in error_str or 'not configured' in error_str:
+            msg = 'AI service is not configured. Please add a valid Gemini API key in backend/.env file.'
+        else:
+            msg = f'An error occurred: {error_str}'
+        return Response({
+            'success': False,
+            'message': msg,
+            'result': None,
+        })

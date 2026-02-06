@@ -1,0 +1,21 @@
+assessment_id,text,option_a,option_b,option_c,option_d,correct_answer
+1,"Which component of the Transformer architecture allows the model to focus on different parts of the input sequence?","Self-Attention Mechanism","Feed-Forward Network","Positional Encoding","Layer Normalization",0
+1,"What is a 'Token' in the context of Large Language Models?","A cryptocurrency used to pay for API calls","The smallest unit of text processed by the model","A security key for authentication","A specific type of Python variable",1
+1,"Which is a key difference between Predictive AI and Generative AI?","Predictive AI uses more data","Generative AI creates new content, Predictive AI forecasts outcomes","Predictive AI is always faster","Generative AI cannot handle text",1
+1,"What is 'Zero-Shot' prompting?","Providing no examples to the model","Providing many examples","Training the model from scratch","Using a model with 0 parameters",0
+1,"Which technique involves asking the model to 'think step-by-step'?","Tree of Thoughts","Chain of Thought (CoT)","ReAct","RAG",1
+1,"How can you mitigate 'Hallucinations' in LLMs?","Increase temperature","Use generic prompts","Ground the model with external data (RAG)","Reduce the model size",2
+1,"What defines 'Few-Shot' prompting?","Using small models","Providing a set of input-output examples in the context","Running a prompt only a few times","Low latency inference",1
+2,"What is the primary role of a Vector Database in RAG?","To store user passwords","To store high-dimensional embeddings for similarity search","To cache HTML pages","To run Python scripts",1
+2,"What are 'Embeddings'?","HTML tags","Vector representations of semantic meaning","Attached files in an email","Plugins for the LLM",1
+2,"Which metric is commonly used to measure distance between vectors?","Euclidean Distance","Cosine Similarity","Manhattan Distance","All of the above",3
+2,"What does the 'ReAct' framework stand for?","Read + Act","Reason + Act","Repeat + Act","React + Adapt",1
+2,"What enables an LLM to interact with external APIs?","Function Calling / Tool Use","Stronger GPU","More training data","Temperature settings",0
+2,"In an agentic workflow, what is the 'Planner'?","The project manager","The component that breaks down goals into tasks","The calendar API","The database",1
+2,"What is 'Chunking' regarding data ingestion?","Splitting text into manageable segments for embedding","Deleting large files","Compressing images","Merging databases",0
+3,"Which factor is critical when deploying LLMs to production?","Latency","Cost","Safety/Guardrails","All of the above",3
+3,"What is 'Quantization' used for?","Increasing model size","Reducing model precision to lower memory usage","Measuring quantum fluctuations","Counting tokens",1
+3,"How do you protect against Prompt Injection attacks?","Trust the user","Input validation and separation of instruction/data","Use a smaller model","Disable the API",1
+3,"What is A/B testing in the context of LLMs?","Testing two different prompts/models to compare performance","Testing the alphabet","Checking for bugs","Backtesting",0
+3,"What does 'Responsible AI' prioritize?","Speed at all costs","Fairness, Accountability, and Transparency","Maximum profit","Replacing humans",1
+3,"What is 'Fine-tuning'?","Adjusting volume","Retraining a model on a specific dataset to improve performance on specific tasks","Cleaning data","Buying a better computer",1

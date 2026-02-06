@@ -23,6 +23,62 @@ import { examAPI } from '../services/api';
 import type { ExamQuestion, ExamResultItem, ExamHistoryItem, ExamDetailExam } from '../services/api';
 
 // ============================================
+// CODE-AWARE TEXT RENDERER
+// ============================================
+const CodeAwareText: React.FC<{ text: string; className?: string }> = ({ text, className = '' }) => {
+  if (!text) return null;
+
+  // Render inline formatting: **bold**, `code`
+  const renderInline = (str: string, keyPrefix: string) => {
+    const parts = str.split(/(\*\*.*?\*\*|`[^`]+`)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        return <strong key={`${keyPrefix}-${i}`} className="font-bold">{part.slice(2, -2)}</strong>;
+      }
+      if (part.startsWith('`') && part.endsWith('`')) {
+        return <code key={`${keyPrefix}-${i}`} className="bg-slate-100 text-pink-600 px-1 py-0.5 rounded font-mono text-[11px] border border-slate-200">{part.slice(1, -1)}</code>;
+      }
+      return <React.Fragment key={`${keyPrefix}-${i}`}>{part}</React.Fragment>;
+    });
+  };
+
+  // Split by triple-backtick code blocks
+  const blocks = text.split(/(```[\s\S]*?```)/g);
+
+  return (
+    <span className={className}>
+      {blocks.map((block, bIdx) => {
+        if (block.startsWith('```') && block.endsWith('```')) {
+          const inner = block.slice(3, -3);
+          const firstNl = inner.indexOf('\n');
+          const lang = firstNl > 0 ? inner.slice(0, firstNl).trim() : '';
+          const code = firstNl > 0 ? inner.slice(firstNl + 1) : inner;
+          return (
+            <span key={bIdx} className="block my-2 rounded-lg overflow-hidden border border-slate-700">
+              {lang && (
+                <span className="block bg-slate-800 px-3 py-1 text-[9px] font-mono font-bold text-slate-400 uppercase tracking-wider border-b border-slate-700">{lang}</span>
+              )}
+              <pre className="bg-slate-900 text-green-300 p-3 overflow-x-auto text-[11px] leading-relaxed font-mono whitespace-pre">{code}</pre>
+            </span>
+          );
+        }
+        // Regular text – handle newlines
+        return (
+          <React.Fragment key={bIdx}>
+            {block.split('\n').map((line, lIdx) => (
+              <React.Fragment key={`${bIdx}-${lIdx}`}>
+                {lIdx > 0 && <br />}
+                {renderInline(line, `${bIdx}-${lIdx}`)}
+              </React.Fragment>
+            ))}
+          </React.Fragment>
+        );
+      })}
+    </span>
+  );
+};
+
+// ============================================
 // TYPES
 // ============================================
 type Screen = 'setup' | 'loading' | 'exam' | 'results' | 'history-detail';
@@ -486,9 +542,10 @@ const ExamMode: React.FC = () => {
         {/* Question Card */}
         <div className="flex-1 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-y-auto p-4 md:p-5">
           <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">{q.topic}</span>
-          <h4 className="text-sm md:text-base font-bold text-slate-800 mt-1.5 mb-4 leading-relaxed">
-            Q{currentQ + 1}. {q.question}
-          </h4>
+          <div className="text-sm md:text-base font-bold text-slate-800 mt-1.5 mb-4 leading-relaxed">
+            <span className="mr-1">Q{currentQ + 1}.</span>
+            <CodeAwareText text={q.question} />
+          </div>
 
           <div className="space-y-2.5">
             {q.options.map((opt, idx) => {
@@ -512,7 +569,7 @@ const ExamMode: React.FC = () => {
                     {optLabel}
                   </div>
                   <span className={`text-xs md:text-sm ${isSelected ? 'text-[#00A0E3] font-medium' : 'text-slate-600'}`}>
-                    {opt}
+                    <CodeAwareText text={opt} />
                   </span>
                 </button>
               );
@@ -752,7 +809,7 @@ const ResultCard: React.FC<{ result: ExamResultItem; index: number }> = ({ resul
            <XCircle size={12} className="text-white" />}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-bold text-slate-700 leading-relaxed">Q{index + 1}. {result.question}</p>
+          <div className="text-xs font-bold text-slate-700 leading-relaxed"><span className="mr-1">Q{index + 1}.</span><CodeAwareText text={result.question} /></div>
           <div className="flex items-center gap-3 mt-1 text-[10px]">
             <span className={result.is_correct ? 'text-emerald-600 font-medium' : 'text-red-500 font-medium'}>
               Your: {studentLabel}
@@ -783,8 +840,8 @@ const ResultCard: React.FC<{ result: ExamResultItem; index: number }> = ({ resul
                     'text-slate-600'
                   }`}
                 >
-                  <span className="font-bold text-[10px] w-4">{optLabel}.</span>
-                  {opt}
+                  <span className="font-bold text-[10px] w-4 flex-shrink-0">{optLabel}.</span>
+                  <span className="flex-1"><CodeAwareText text={opt} /></span>
                   {isCorrect && <CheckCircle2 size={12} className="ml-auto text-emerald-600 flex-shrink-0" />}
                   {isStudent && !isCorrect && <XCircle size={12} className="ml-auto text-red-500 flex-shrink-0" />}
                 </div>
@@ -795,7 +852,7 @@ const ResultCard: React.FC<{ result: ExamResultItem; index: number }> = ({ resul
           {result.explanation && (
             <div className="bg-blue-50 rounded-lg p-2.5 border border-blue-100">
               <p className="text-[10px] font-bold text-blue-700 mb-0.5">Explanation</p>
-              <p className="text-[11px] text-blue-800 leading-relaxed">{result.explanation}</p>
+              <div className="text-[11px] text-blue-800 leading-relaxed"><CodeAwareText text={result.explanation} /></div>
             </div>
           )}
         </div>
